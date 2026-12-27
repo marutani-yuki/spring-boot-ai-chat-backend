@@ -1,12 +1,11 @@
 package com.example.springboot_test.controller;
 
-import java.util.Map;
+import com.example.springboot_test.service.AuthService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,92 +20,67 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.springboot_test.dto.AuthRequest;
 import com.example.springboot_test.dto.AuthResponse;
-import com.example.springboot_test.entity.User;
 import com.example.springboot_test.repository.UserRepository;
 import com.example.springboot_test.security.AuthUserPrincipal;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
-    private final AuthenticationManager authenticationManager;
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final AuthService authService;
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
     public AuthController(
             AuthenticationManager authenticationManager,
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder) {
-        this.authenticationManager = authenticationManager;
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
+            PasswordEncoder passwordEncoder, AuthService authService) {
+        this.authService = authService;
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody AuthRequest req, HttpServletRequest request, HttpServletResponse response) {
-        if (req.username() == null ||
-                req.username().isBlank() ||
-                req.password() == null ||
-                req.password().isBlank()) {
-            return ResponseEntity.badRequest().body(
-                    Map.of("error", "ユーザー名とパスワードが必要です"));
-        }
-        if (userRepository.existsByUsername(req.username())) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(
-                    Map.of("error", "この名前は既に存在します"));
-        }
+    public ResponseEntity<?> register(@Valid @RequestBody AuthRequest req, HttpServletRequest request,
+            HttpServletResponse response) {
 
-        User user = new User();
-        user.setUsername(req.username());
-        user.setPasswordHash(passwordEncoder.encode(req.password()));
-        userRepository.save(user);
+        // 登録処理
+        authService.register(req.username(), req.password());
 
-        //登録後自動ログイン
-        Authentication auth = authenticationManager.authenticate(
-            new UsernamePasswordAuthenticationToken(req.username(), req.password()));
+        // 登録後自動ログイン
+        SecurityContext context = authService.login(req.username(), req.password());
 
-            SecurityContext context = SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(auth);
-            SecurityContextHolder.setContext(context);
-            securityContextRepository.saveContext(context, request, response);
+        // SecurityContextをhttpセッションを保存
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
 
+        // SecurityContextから認証ユーザー情報を取得
+        AuthUserPrincipal principal = (AuthUserPrincipal) context.getAuthentication().getPrincipal();
         return ResponseEntity.status(HttpStatus.CREATED).body(
-                new AuthResponse(user.getId(), user.getUsername()));
+                new AuthResponse(principal.id(), principal.username()));
     }
 
     @PostMapping("/login")
     public ResponseEntity<?> login(
-            @RequestBody AuthRequest req,
+            @Valid @RequestBody AuthRequest req,
             HttpServletRequest request,
             HttpServletResponse response) {
-        Authentication auth = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        req.username(),
-                        req.password()));
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(auth);
+
+        // ログイン処理
+        SecurityContext context = authService.login(
+                req.username(),
+                req.password());
+
+        // ログイン情報をセッションに保存
         SecurityContextHolder.setContext(context);
         securityContextRepository.saveContext(context, request, response);
 
-        AuthUserPrincipal principal = (AuthUserPrincipal) auth.getPrincipal();
-
+        AuthUserPrincipal principal = (AuthUserPrincipal) context.getAuthentication().getPrincipal();
         return ResponseEntity.ok(new AuthResponse(principal.id(), principal.username()));
     }
 
-    // @PostMapping("/logout")
-    // public ResponseEntity<?> logout(HttpServletRequest request) {
-    //     var session = request.getSession(false);
-    //     if (session != null) {
-    //         session.invalidate();
-    //     }
-    //     SecurityContextHolder.clearContext();
-    //     return ResponseEntity.ok(Map.of("loggedOut", true));
-    // }
-
+    // ログイン中のユーザー情報を取得
     @GetMapping("/me")
     public ResponseEntity<AuthResponse> me(Authentication auth) {
         if (auth == null || !auth.isAuthenticated() || auth instanceof AnonymousAuthenticationToken
