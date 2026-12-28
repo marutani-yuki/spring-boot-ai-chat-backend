@@ -1,6 +1,6 @@
 spring:
   application:
-    name: springboot_test
+    name: aichatbackend
 
   datasource:
     url: jdbc:postgresql://${DB_HOSTNAME:localhost}:5432/${DB_NAME:ai_chat_db}

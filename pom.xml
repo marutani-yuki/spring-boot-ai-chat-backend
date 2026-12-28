@@ -12,7 +12,7 @@
 		<relativePath /> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.example</groupId>
-	<artifactId>springboot-test</artifactId>
+	<artifactId>aichatbackend</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name />
 	<description />
